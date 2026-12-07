@@ -1,7 +1,7 @@
 export const APK = {
-  url: "https://github.com/prismsupport/prism-web/releases/download/android-v1.3.4/prism-android-v1.3.4.apk",
-  version: "1.3.4",
-  size: "140.9 MB",
+  url: "https://github.com/prismsupport/prism-web/releases/download/android-v1.4.1/prism-android-v1.4.1.apk",
+  version: "1.4.1",
+  size: "192.1 MB",
   minAndroid: "Android 7.0+",
 };
 
