@@ -38,6 +38,15 @@ const MASTER_COLUMNS =
 const ASSIGNMENT_COLUMNS =
   "assignment_id, report_id, master_id, lineman_id, status, assigned_at, updated_at, completed_at";
 
+function isTimeoutError(message) {
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes("timed out") ||
+    normalized.includes("statement timeout") ||
+    normalized.includes("the request took too long")
+  );
+}
+
 function DispatchContent() {
   const searchParams = useSearchParams()
   // null | 'settings' | 'statusNames' | 'priorityLevels' | 'officeHours'
@@ -409,7 +418,7 @@ function DispatchContent() {
         onSettings={() => setActiveModal('settings')}
       />
 
-      <Alert>{error}</Alert>
+      {!isTimeoutError(error) && <Alert>{error}</Alert>}
 
       <DispatchTicketTable
         loading={loading}
