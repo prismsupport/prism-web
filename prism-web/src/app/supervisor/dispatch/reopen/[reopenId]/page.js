@@ -315,42 +315,47 @@ export default function ReopenReviewPage() {
         </div>
       </div>
 
-      {allAttempts.length > 0 && (
-        <div className="mt-6">
-          <button
-            type="button"
-            onClick={() => setShowHistory(!showHistory)}
-            className="group flex items-center justify-between w-full bg-white rounded-xl border border-gray-200 px-5 py-4 text-xs font-bold text-gray-900 shadow-sm transition-colors hover:border-blue-200 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
-          >
-            <span>Job Order History ({allAttempts.length})</span>
-            <span className="inline-flex w-fit items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 shadow-sm whitespace-nowrap group-hover:border-blue-200 group-hover:bg-blue-50 group-hover:text-blue-700">
-              {showHistory ? 'Hide ▲' : 'View ▾'}
-            </span>
-          </button>
-          {showHistory && (
-            <div className="mt-4 space-y-4">
-              {allAttempts.map((a) => (
-                <AttemptReviewCard key={a.assignment_id} attempt={a} />
-              ))}
-            </div>
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <div>
+          {allAttempts.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowHistory(!showHistory)}
+                className="group flex items-center justify-between w-full bg-white rounded-xl border border-gray-200 px-5 py-4 text-xs font-bold text-gray-900 shadow-sm transition-colors hover:border-blue-200 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              >
+                <span>Job Order History ({allAttempts.length})</span>
+                <span className="inline-flex w-fit items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 shadow-sm whitespace-nowrap group-hover:border-blue-200 group-hover:bg-blue-50 group-hover:text-blue-700">
+                  {showHistory ? 'Hide ▲' : 'View ▾'}
+                </span>
+              </button>
+              {showHistory && (
+                <div className="mt-4 space-y-4">
+                  {allAttempts.map((a) => (
+                    <AttemptReviewCard key={a.assignment_id} attempt={a} />
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
-      )}
+
+        {originalAssignment && (
+          <div className="bg-white rounded-xl border border-gray-200 p-5">
+            <ReopenLinemanSelect
+              reportId={reopen.report_id}
+              originalLinemanId={originalAssignment.lineman_id}
+              value={chosenLinemanId}
+              onChange={setChosenLinemanId}
+            />
+          </div>
+        )}
+      </div>
 
       <Alert className="mt-6">{error}</Alert>
 
       {!showRejectBox ? (
         <div className="mt-6 max-w-2xl">
-          {originalAssignment && (
-            <div className="mb-4 bg-white rounded-xl border border-gray-200 p-5">
-              <ReopenLinemanSelect
-                originalLinemanId={originalAssignment.lineman_id}
-                value={chosenLinemanId}
-                onChange={setChosenLinemanId}
-              />
-            </div>
-          )}
-
           <div className="flex gap-3">
             <button
               onClick={() => setShowRejectBox(true)}
