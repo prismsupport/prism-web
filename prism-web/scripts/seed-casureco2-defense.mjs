@@ -202,7 +202,7 @@ const OUT_IDX = AREAS.map((a, i) => i).filter((i) => AREAS[i].municipality !== '
 const LINEMEN = [
   { first: 'Rico', last: 'Dela Cruz', office: 0, schedule: 'on', online: true, base: [13.6265, 123.1945] },      // on duty, fresh signal
   { first: 'Joel', last: 'Mercado', office: 0, schedule: 'on', online: true, base: [13.617, 123.195] },          // on duty, fresh signal
-  { first: 'Ben', last: 'Navarro', office: 2, schedule: 'on', online: true, base: [13.6358, 123.16] },          // on duty, NO SIGNAL
+  { first: 'Ben', last: 'Navarro', office: 2, schedule: 'on', online: false, base: [13.6358, 123.16] }, // on duty, NO SIGNAL
   { first: 'Mario', last: 'Santos', office: 1, schedule: 'off', online: true, base: [13.583, 123.276] },         // OFF SCHEDULE
   { first: 'Allan', last: 'Ocampo', office: 0, schedule: 'none', online: true, base: [13.622, 123.19] },        // no schedule
   { first: 'Dennis', last: 'Villar', office: 3, schedule: 'off', online: true, oncall: true, base: [13.708, 123.215] }, // off shift but ON-CALL
