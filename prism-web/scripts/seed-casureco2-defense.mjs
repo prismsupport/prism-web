@@ -41,9 +41,8 @@ const STATE_FILE = path.join(process.cwd(), 'scripts', '.casureco2-demo-state.js
 const NOW = Date.now()
 const MIN = 60000
 const DAY = 1440
-const THRESHOLD = 10
-const OVERDUE_AGE = 12
-const OVERDUE_MARK = 'single seeded report intended to exceed the response-time threshold'
+const THRESHOLD = 30
+const OVERDUE_AGE = 31
 const MAX_ATTEMPTS = 5
 
 const ISSUE_LABELS = {
@@ -155,11 +154,11 @@ const AREA_OFFICES = [
   'CASURECO II Tinambac Sub-office',
 ]
 const HOTLINES = {
-  'CASURECO II Main Office': '(054) 473-2000',
-  'CASURECO II Pili Sub-office': '0917 555 0201',
-  'CASURECO II Canaman Sub-office': '0917 555 0202 / (054) 881-0202',
-  'CASURECO II Calabanga Sub-office': '0918 555 0203',
-  'CASURECO II Tinambac Sub-office': '0919 555 0204',
+  'CASURECO II Main Office': '(054) 205-2900',
+  'CASURECO II Pili Sub-office': '0948 180 4143',
+  'CASURECO II Canaman Sub-office': '0920 454 2333 / 0995 328 6317',
+  'CASURECO II Calabanga Sub-office': '0921 486 7508',
+  'CASURECO II Tinambac Sub-office': '0918 593 5972',
 }
 const PROVINCE = 'Camarines Sur'
 const SUB_NAGA = 'San Felipe 20 MVA Substation'
@@ -203,7 +202,7 @@ const OUT_IDX = AREAS.map((a, i) => i).filter((i) => AREAS[i].municipality !== '
 const LINEMEN = [
   { first: 'Rico', last: 'Dela Cruz', office: 0, schedule: 'on', online: true, base: [13.6265, 123.1945] },      // on duty, fresh signal
   { first: 'Joel', last: 'Mercado', office: 0, schedule: 'on', online: true, base: [13.617, 123.195] },          // on duty, fresh signal
-  { first: 'Ben', last: 'Navarro', office: 2, schedule: 'on', online: false, base: [13.6358, 123.16] },          // on duty, NO SIGNAL
+  { first: 'Ben', last: 'Navarro', office: 2, schedule: 'on', online: true, base: [13.6358, 123.16] },          // on duty, NO SIGNAL
   { first: 'Mario', last: 'Santos', office: 1, schedule: 'off', online: true, base: [13.583, 123.276] },         // OFF SCHEDULE
   { first: 'Allan', last: 'Ocampo', office: 0, schedule: 'none', online: true, base: [13.622, 123.19] },        // no schedule
   { first: 'Dennis', last: 'Villar', office: 3, schedule: 'off', online: true, oncall: true, base: [13.708, 123.215] }, // off shift but ON-CALL
@@ -255,6 +254,19 @@ const uploadPng = (bucket, p, buf) => upload(bucket, p, buf, 'image/png')
 async function uploadVideo(bucket, p) {
   if (!fs.existsSync(REAL_VIDEO)) { if (!mediaWarned) { warn('scripts/demo-assets/report.mp4 not found: videos upload as placeholders that will not play.'); mediaWarned = true } return upload(bucket, p, Buffer.from('placeholder'), 'video/mp4') }
   return upload(bucket, p, fs.readFileSync(REAL_VIDEO), 'video/mp4')
+}
+const DEMO = (name) => path.join(process.cwd(), 'scripts', 'demo-assets', name)
+const IMG = {
+  report: DEMO('report.jpg'),     // consumer outage photo
+  proof: DEMO('proof.jpg'),       // lineman proof of completion
+  advisory: DEMO('advisory.png'), // advisory poster
+}
+async function uploadDemoImage(kind, bucket, filePath) {
+  if (NO_PHOTOS) return null
+  const file = fs.existsSync(IMG[kind]) ? IMG[kind] : CASURECO_IMAGE_FILE
+  const ext = path.extname(file).toLowerCase()
+  const type = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/png'
+  return upload(bucket, filePath.replace(/\.png$/, ext), fs.readFileSync(file), type)
 }
 const CASURECO_IMAGE_FILE = path.join(
   process.cwd(),
@@ -315,6 +327,20 @@ const FAQS = [
   { c: 'billing', q: 'Is there an installment option for large bills?', a: 'Please visit your area office to ask about available arrangements.', k: 'installment, hulugan', qt: null, at: null, archived: true },
 ]
 
+// Deterministic tight scatter of n household points around a centre (radius in meters).
+// Uses its own tiny generator so the main seeded RNG sequence (and all other data) is unchanged.
+function scatter(lat, lng, n, radiusM, salt = 1) {
+  const mLat = 111320
+  const mLng = 111320 * Math.cos((lat * Math.PI) / 180)
+  let s = 12345 * salt
+  const r = () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296 }
+  return Array.from({ length: n }, (_, i) => {
+    const ang = i * 2.399963 + r() * 0.6
+    const dist = radiusM * Math.sqrt((i + 0.5) / n) * (0.85 + r() * 0.3)
+    return { lat: Number((lat + (dist * Math.sin(ang)) / mLat).toFixed(10)), lng: Number((lng + (dist * Math.cos(ang)) / mLng).toFixed(10)) }
+  })
+}
+
 // ---------------------------------------------------------------------------
 // SEED
 // ---------------------------------------------------------------------------
@@ -345,24 +371,6 @@ async function seed() {
     `${coopId}/casureco-logo-${NOW}.png`
   )
   if (logoPath) await q('logo url', () => sb.from('cooperatives').update({ logo_url: sb.storage.from('coop-logos').getPublicUrl(logoPath).data.publicUrl }).eq('id', coopId))
-
-  async function otherCoop(name, muni, province, status, ageDays, reason) {
-    const c = await q(`create ${name}`, () => sb.from('cooperatives').insert({ cooperative_name: name, office_address: `${muni} Poblacion`, municipality: muni, province, contact_number: '(052) 555-0300', official_email: `${muni.toLowerCase().replace(/\s/g, '')}${MARKER}`, created_at: ago(ageDays * DAY) }).select().single())
-    await q('history', () => sb.from('cooperative_status_logs').insert({ cooperative_id: c.id, previous_status: null, new_status: 'Pending Approval', changed_at: ago(ageDays * DAY) }))
-    if (status !== 'Pending Approval') {
-      await q('status', () => sb.from('cooperatives').update({ status, ...(reason ? { rejection_reason: reason } : {}) }).eq('id', c.id))
-      if (status === 'Deactivated') {
-        await q('h', () => sb.from('cooperative_status_logs').insert([{ cooperative_id: c.id, previous_status: 'Pending Approval', new_status: 'Active', changed_at: ago((ageDays - 1) * DAY) }, { cooperative_id: c.id, previous_status: 'Active', new_status: 'Deactivated', changed_at: ago(3 * DAY) }]))
-      } else {
-        await q('h', () => sb.from('cooperative_status_logs').insert({ cooperative_id: c.id, previous_status: 'Pending Approval', new_status: status, changed_at: ago((ageDays - 1) * DAY) }))
-      }
-    }
-    return c
-  }
-  await otherCoop('Albay Rural Electric Cooperative, Inc.', 'Legazpi City', 'Albay', 'Pending Approval', 2)
-  await otherCoop('Sorsogon Electric Cooperative, Inc.', 'Sorsogon City', 'Sorsogon', 'Pending Approval', 1)
-  await otherCoop('Catanduanes Electric Cooperative, Inc.', 'Virac', 'Catanduanes', 'Rejected', 9, 'The registration documents were incomplete. Please attach your business permit and resubmit.')
-  await otherCoop('Masbate Electric Cooperative, Inc.', 'Masbate City', 'Masbate', 'Deactivated', 30)
 
   // ---- 2. Settings --------------------------------------------------------
   console.log('2/9  Settings, hotlines, billing connection')
@@ -507,7 +515,7 @@ async function seed() {
   const ownerId = await staff('owner', 'Marissa', 'Villanueva', [], true)
   await staff('dispatch', 'Paolo', 'Hernandez', ['dispatch'])
   await staff('advisories', 'Katrina', 'Bonifacio', ['advisories'])
-  await staff('faq', 'Leonardo', 'Abad', ['faq'])
+  await staff('faq', 'Leonardo', 'Caprio', ['faq'])
   await staff('noaccess', 'Rowena', 'Cabral', [])
   // Superadmin: created through the same path, then its temporary users row is removed
   const saId = await createUser({ email: `superadmin${MARKER}`, first: 'Platform', last: 'Admin', type: 'consumer' })
@@ -599,8 +607,10 @@ async function seed() {
   async function runJob({ reportId = null, masterId = null, lineman, assignedAgo, final, repairMin = 90, reopen = null, media = false, note = null }) {
     const assignmentId = randomUUID(), assignedMs = NOW - assignedAgo * MIN
     const reachesFixed = final === 'fixed' || final === 'resolved'
+    if (final === 'fixed') media = true
     const proof = reachesFixed && media
-    ? await uploadCasurecoImage(
+    ? await uploadDemoImage(
+        'proof',
         'assignment-proofs',
         `${coopId}/${assignmentId}.png`
       )
@@ -641,31 +651,29 @@ async function seed() {
   const add = (s) => SPECS.push(s)
   // Exact household locations for the Dayangdang duplicate cluster
   const DAYANGDANG_CLUSTER_LOCATIONS = [
-    { lat: 13.626844255797756, lng: 123.1941502111486 },
-    { lat: 13.627367458526713, lng: 123.19348695446068 },
-    { lat: 13.627376366071092, lng: 123.1948905385998 },
-    { lat: 13.627305010304028, lng: 123.19344830669641 },
-    { lat: 13.627519077540603, lng: 123.19485382724226 },
-    { lat: 13.627396753429156, lng: 123.19505836194854 },
-    { lat: 13.626163315101037, lng: 123.19354795180973 },
-    { lat: 13.626871778398645, lng: 123.19291336977224 },
-    { lat: 13.626117443303542, lng: 123.1947856490068 },
-    { lat: 13.62810011620533, lng: 123.19294483665014 },
-    { lat: 13.627172492393749, lng: 123.19214767574356 },
-    { lat: 13.626300930440145, lng: 123.19181727352569 },
-    { lat: 13.628960127572942, lng: 123.19539633821185 },
-    { lat: 13.62824943522778, lng: 123.19343919984459 },
-    { lat: 13.628346274805171, lng: 123.19213856889172 },
-    { lat: 13.628866149752753, lng: 123.19241128183343 },
-    { lat: 13.627270843587675, lng: 123.19089038273536 },
-    { lat: 13.625772367286158, lng: 123.1947450752771 },
-    { lat: 13.628524663396453, lng: 123.19135189694443 },
-    { lat: 13.627072066665638, lng: 123.19261057206009 },
-  ]
+  { lat: 13.626863889332787, lng: 123.19144094418749 },
+  { lat: 13.62714020006117, lng: 123.19109225704469 },
+  { lat: 13.627134986654188, lng: 123.19177890249513 },
+  { lat: 13.627864862512316, lng: 123.19151604603364 },
+  { lat: 13.628021264188657, lng: 123.19209540313243 },
+  { lat: 13.627260108389942, lng: 123.19216514056099 },
+  { lat: 13.62746864446902, lng: 123.19257283629716 },
+  { lat: 13.627817941989242, lng: 123.19237971726425 },
+  { lat: 13.62777102145683, lng: 123.19290006576966 },
+  { lat: 13.628156812224422, lng: 123.19318437990147 },
+  { lat: 13.627656326782859, lng: 123.19345260078056 },
+  { lat: 13.627312242426965, lng: 123.1927391332422 },
+  { lat: 13.627067212353, lng: 123.1926050228027 },
+  { lat: 13.626858675919712, lng: 123.19289470135206 },
+  { lat: 13.62671270030694, lng: 123.19231534425329 },
+  { lat: 13.626650139289506, lng: 123.1925889295477 },
+  { lat: 13.626384254835628, lng: 123.19187546200934 },
+  { lat: 13.626113156653135, lng: 123.19250309886637 },
+  { lat: 13.626592791687504, lng: 123.19345796519589 },
+  { lat: 13.62642596222073, lng: 123.19246018352572 },
+]
   // -- pending (all younger than the 10-minute threshold except ONE) --
-  add({ key: 'OVERDUE', issue: 'no_power', kind: 'pending', area: A('Pacol'), fresh: true, minutesAgo: OVERDUE_AGE, priority: 'medium', details: `No power in several homes near Pacol; this is the ${OVERDUE_MARK}.` })
-  add({ key: 'P1', kind: 'pending', area: A('Poblacion', 'Bombon'), fresh: true, minutesAgo: 6, priority: null })
-  add({ key: 'P2', issue: 'frequent_interruptions', kind: 'pending', area: A('Cararayan'), fresh: true, minutesAgo: 8, priority: 'low' })
+  add({ key: 'OVERDUE', issue: 'low_voltage', kind: 'pending', area: A('Pacol'), coordinates: { lat: 13.655482, lng: 123.251610 }, fresh: true, minutesAgo: OVERDUE_AGE, priority: 'medium', details: `Mahina ang boltahe at pumipitik ang ilaw buong gabi.` })
   // -- Highly Likely Duplicate cluster (Dayangdang, Feeder 2): 20 household locations --
   const DCEN = AREAS[A('Dayangdang')]
 
@@ -682,29 +690,30 @@ async function seed() {
       proof: [true, true, null][i % 3]
     })
   }
+  // -- Feeder 3 duplicate cluster: 21 distinct household locations in Balatas --
   const FEEDER3_DUPLICATE_COORDINATES = [
-    { lat: 13.6041863423, lng: 123.2020975788 },
-    { lat: 13.6048568636, lng: 123.2029502500 },
-    { lat: 13.6061104216, lng: 123.2018156347 },
-    { lat: 13.6037936000, lng: 123.2021540906 },
-    { lat: 13.6038887111, lng: 123.2027709718 },
-    { lat: 13.6056260767, lng: 123.2022467591 },
-    { lat: 13.6062031526, lng: 123.2028066454 },
-    { lat: 13.6035530838, lng: 123.2018610894 },
-    { lat: 13.6042789793, lng: 123.2012861620 },
-    { lat: 13.6046818546, lng: 123.2012432663 },
-    { lat: 13.6057915231, lng: 123.2020585469 },
-    { lat: 13.6043888111, lng: 123.2007885465 },
-    { lat: 13.6042753686, lng: 123.2029487012 },
-    { lat: 13.6060067036, lng: 123.2009319859 },
-    { lat: 13.6048639936, lng: 123.2017348947 },
-    { lat: 13.6049810955, lng: 123.2005994288 },
-    { lat: 13.6060840877, lng: 123.2024535398 },
-    { lat: 13.6058278420, lng: 123.2023396186 },
-    { lat: 13.6055732316, lng: 123.2030436597 },
-    { lat: 13.6042246939, lng: 123.2032841016 },
-    { lat: 13.6044657953, lng: 123.2018627765 }
-  ]
+  { lat: 13.629954749586297, lng: 123.20253483121166 },
+  { lat: 13.629450318211601, lng: 123.20211408751689 },
+  { lat: 13.628537794599282, lng: 123.20155936683818 },
+  { lat: 13.627792835213583, lng: 123.20144331307654 },
+  { lat: 13.628319806322288, lng: 123.2021287829546 },
+  { lat: 13.628906433155459, lng: 123.20188835695261 },
+  { lat: 13.629314088232787, lng: 123.2018576642715 },
+  { lat: 13.628861690482191, lng: 123.20126938788358 },
+  { lat: 13.629194774624409, lng: 123.20257894227755 },
+  { lat: 13.629582543631354, lng: 123.20224132278537 },
+  { lat: 13.628250206431886, lng: 123.20254824959645 },
+  { lat: 13.629159974810609, lng: 123.20338206743324 },
+  { lat: 13.62775306376147, lng: 123.20271194389572 },
+  { lat: 13.628235292166984, lng: 123.20268 },
+  { lat: 13.62950300132283, lng: 123.2035764544136 },
+  { lat: 13.628270092116951, lng: 123.20340252922065 },
+  { lat: 13.628911404563082, lng: 123.20286029185439 },
+  { lat: 13.629264374236616, lng: 123.20379130318135 },
+  { lat: 13.62775306376147, lng: 123.20292679266346 },
+  { lat: 13.629209688828752, lng: 123.20298306257882 },
+  { lat: 13.629035689719535, lng: 123.20419542348264 },
+]
   for (let i = 0; i < FEEDER3_DUPLICATE_COORDINATES.length; i++) {
     const loc = FEEDER3_DUPLICATE_COORDINATES[i]
     const accountRow = TARGET_FEEDER3_ACCOUNTS[i]
@@ -713,7 +722,7 @@ async function seed() {
     add({ key: `FEEDER3_DUP_${pad(i + 1, 2)}`, issue: 'no_power', kind: 'pending', area: A('Balatas'), who, minutesAgo: 2 + (i % 3), homes: true, coordinates: { lat: loc.lat, lng: loc.lng }, proof: [true, true, null][i % 3], details: 'No power interruption affecting our household. Nearby homes along this part of Balatas are also without electricity.', duplicateGroup: 'FEEDER3_21' })
   }
   // -- Different-feeder trap: ~70 m from that cluster but its barangay (Abella) is on Feeder 1 --
-  add({ key: 'TRAP', issue: 'no_power', kind: 'pending', area: A('Abella'), fresh: true, minutesAgo: 5, homes: false, jitter: 0.00005, centerLat: DCEN.lat + 0.0006, centerLng: DCEN.lng, details: 'No power at our house near the boundary of the neighboring feeder; houses across the street still have power.' })
+  add({ key: 'TRAP', issue: 'no_power', kind: 'pending', area: A('Abella'), fresh: true, minutesAgo: 5, homes: false, jitter: 0.00005, centerLat: 13.6285, centerLng: 123.1930, details: 'No power at our house near the boundary of the neighboring feeder; houses across the street still have power.' })
   // -- Possible Duplicate cluster (Poblacion, Pili; Feeder 5): 3 nearby reports, no neighbor confirmation --
   const POSSIBLE_DUPLICATE_LOCATIONS = [
     { lat: 13.582200, lng: 123.275300 },
@@ -728,16 +737,16 @@ async function seed() {
   for (let i = 0; i < 5; i++) add({ key: `M${i + 1}`, issue: 'no_power', kind: 'master_member', area: A('Carolina'), fresh: true, minutesAgo: 120, homes: true, jitter: 0.0015, priority: 'high' })
   // -- dispatched / on the way / in progress --
   add({ key: 'D1', kind: 'dispatched', area: A('Del Rosario'), fresh: true, minutesAgo: 50, priority: 'medium', assignedAgo: 42, state: 'assigned' })
-  add({ key: 'D2', kind: 'dispatched', area: A('Poblacion', 'Pili'), fresh: true, minutesAgo: 70, priority: 'low', assignedAgo: 62, state: 'on_the_way' })
+  add({ key: 'D2', kind: 'dispatched', area: A('Poblacion', 'Pili'), coordinates: { lat: 13.557318, lng: 123.276579 }, fresh: true, minutesAgo: 70, priority: 'critical', assignedAgo: 62, state: 'in_progress' })
   add({ key: 'IP1', kind: 'in_progress', area: A('Tinago'), fresh: true, minutesAgo: 150, priority: 'critical', assignedAgo: 142, media: true })
   add({ key: 'IP2', kind: 'in_progress', area: A('Poblacion', 'Calabanga'), fresh: true, minutesAgo: 110, priority: 'medium', assignedAgo: 102 })
   // -- QA waiting (photo + checklist note + voice + video); QA rejected then reworked --
-  add({ key: 'QA1', issue: 'sparks_or_unusual_sounds', kind: 'qa_waiting', area: A('San Felipe'), fresh: true, minutesAgo: 180, priority: 'critical', assignedAgo: 172, fixedAgo: 40, media: true, proof: true })
-  add({ key: 'QA2', issue: 'damaged_electric_post', kind: 'qa_waiting', area: A('Concepcion Grande'), fresh: true, minutesAgo: 200, priority: 'high', assignedAgo: 192, fixedAgo: 25, media: true, proof: false })
-  add({ key: 'QAR', issue: 'damaged_power_lines', kind: 'qa_rejected', area: A('Triangulo'), fresh: true, minutesAgo: 600, priority: 'high', assignedAgo1: 592, fixedAgo1: 380, rejectAgo: 340, assignedAgo2: 330 })
+  add({ key: 'QA1', issue: 'sparks_or_unusual_sounds', kind: 'qa_waiting', area: A('San Felipe'), coordinates: { lat: 13.643065, lng: 123.213548 }, fresh: true, minutesAgo: 180, priority: 'critical', assignedAgo: 172, fixedAgo: 40, media: true, proof: true })
+  add({ key: 'QA2', issue: 'damaged_electric_post', kind: 'qa_waiting', area: A('Concepcion Grande'), coordinates: { lat: 13.619684, lng: 123.218446 }, fresh: true, minutesAgo: 200, priority: 'high', assignedAgo: 192, fixedAgo: 25, media: true, proof: false })
+  add({ key: 'QAR', issue: 'damaged_power_lines', kind: 'qa_rejected', area: A('Triangulo'), coordinates: { lat: 13.618049, lng: 123.194469 }, fresh: true, minutesAgo: 600, priority: 'high', assignedAgo1: 592, fixedAgo1: 380, rejectAgo: 340, assignedAgo2: 330 })
   // -- reopen: consumer request (pending) and supervisor reopen --
-  add({ key: 'RR', issue: 'low_voltage', kind: 'resolved', area: A('Peñafrancia'), fresh: true, minutesAgo: 29 * 60, priority: 'medium', assignedAgo: 29 * 60 - 10, repairMin: 80, rating: null, reopenRequest: true })
-  add({ key: 'SR', issue: 'partial_power', kind: 'sup_reopen', area: A('Lerma'), fresh: true, minutesAgo: 6 * DAY, priority: 'high', assignedAgo: 6 * DAY - 8, repairMin: 100, reopenAgo: 300, fixedAgo2: 60 })
+  add({ key: 'RR', issue: 'low_voltage', kind: 'resolved', area: A('Peñafrancia'), coordinates: { lat: 13.630711, lng: 123.193595 }, fresh: true, minutesAgo: 29 * 60, priority: 'medium', assignedAgo: 29 * 60 - 10, repairMin: 80, rating: null, reopenRequest: true })
+  add({ key: 'SR', issue: 'partial_power', kind: 'sup_reopen', area: A('Lerma'), coordinates: { lat: 13.621633, lng: 123.187366 }, fresh: true, minutesAgo: 6 * DAY, priority: 'high', assignedAgo: 6 * DAY - 8, repairMin: 100, reopenAgo: 300, fixedAgo2: 60 })
   // -- declined --
   add({ key: 'X1', issue: 'no_power', kind: 'declined', area: A('San Isidro'), fresh: true, minutesAgo: 2 * DAY, declineReason: 'Our check shows the outage is limited to your household. Please check your main breaker and call the area office if it still has no power.' })
   add({ key: 'X2', issue: 'no_power', kind: 'declined', area: A('Sabang'), fresh: true, minutesAgo: 6 * 60, declineReason: 'This outage was already reported by your neighbors and is being handled under an existing ticket.' })
@@ -793,8 +802,8 @@ async function seed() {
       ((spec.centerLng ?? area.lng) + between(-jitter, jitter))
     const reportId = randomUUID(), createdMs = NOW - spec.minutesAgo * MIN
     if (spec.duplicateGroup === 'FEEDER3_21') targetDuplicateReportIds.push(reportId)
-    const photo = spec.media || spec.proof !== undefined || n % 5 === 0
-    ? await uploadCasurecoImage(
+    const photo = ['pending', 'dispatched', 'in_progress', 'qa_waiting', 'qa_rejected', 'master_member'].includes(spec.kind) || spec.media || spec.proof !== undefined || n % 5 === 0
+    ? await uploadDemoImage('report',
         'report-photos',
         `${coopId}/${reportId}.png`
       )
@@ -851,7 +860,7 @@ async function seed() {
   for (const adv of advisoryList()) {
     const id = randomUUID(); advisoryIds[adv.title] = id
     const photoPath = adv.photo
-    ? await uploadCasurecoImage(
+    ? await uploadDemoImage('advisory',
         'advisory-photos',
         `${coopId}/${id}-poster.png`
       )
