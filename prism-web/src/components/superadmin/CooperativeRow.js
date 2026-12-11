@@ -27,20 +27,13 @@ export default function CooperativeRow({ coop }) {
         </div>
       </td>
 
-      <td className="px-5 py-4">
-        <p className="font-medium text-gray-800">
-          {[coop.municipality, coop.province].filter(Boolean).join(', ') || '—'}
-        </p>
-        <p className="mt-0.5 max-w-[220px] truncate text-xs text-gray-400" title={coop.office_address}>
-          {coop.office_address || 'No address provided'}
-        </p>
-      </td>
-
-      <td className="px-5 py-4">
-        <p className="max-w-[220px] truncate text-gray-700" title={coop.official_email}>
+      <td className="min-w-0 px-5 py-4">
+        <p className="truncate text-gray-700" title={coop.official_email}>
           {coop.official_email || '—'}
         </p>
-        <p className="mt-0.5 text-xs text-gray-400">{coop.contact_number || '—'}</p>
+        <p className="mt-0.5 truncate text-xs text-gray-400" title={coop.contact_number}>
+          {coop.contact_number || '—'}
+        </p>
       </td>
 
       <td className="whitespace-nowrap px-5 py-4">

@@ -11,6 +11,7 @@ export default function DataTable({
   empty,
   footer,
   className = '',
+  tableClassName = 'min-w-[720px]',
   children,
 }) {
   const colCount = columns.length
@@ -19,7 +20,7 @@ export default function DataTable({
     <div className={`bg-white rounded-xl border border-gray-200 overflow-hidden ${className}`}>
       {/* Scrolls sideways inside the card on narrow screens instead of clipping */}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] text-sm">
+        <table className={`w-full text-sm ${tableClassName}`}>
           <thead>
             <tr className="bg-gray-50 border-b border-gray-200 text-left text-xs text-gray-500 uppercase tracking-wide">
               {columns.map((c, i) => {

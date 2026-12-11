@@ -15,13 +15,12 @@ import EmptyState from '@/components/ui/EmptyState'
 import { PAGE_SIZE } from '@/lib/usePagination'
 
 const COLUMNS = [
-  'Cooperative',
-  'Location',
-  'Contact',
-  'Submitted',
-  'Last Updated',
-  { label: 'Status', className: 'text-center' },
-  { label: 'Action', className: 'text-right' },
+  { label: 'Cooperative', className: 'w-[24%]' },
+  { label: 'Contact', className: 'w-[18%]' },
+  { label: 'Submitted', className: 'w-[13%]' },
+  { label: 'Last Updated', className: 'w-[13%]' },
+  { label: 'Status', className: 'w-[18%] text-center' },
+  { label: 'Action', className: 'w-[14%] text-right' },
 ]
 
 const SORTS = {
@@ -323,6 +322,7 @@ export default function AllCooperativesPage() {
 
       <DataTable
         columns={COLUMNS}
+        tableClassName="table-fixed min-w-[1000px]"
         loading={loading}
         skeletonRows={6}
         isEmpty={cooperatives.length === 0}
