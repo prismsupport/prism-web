@@ -765,7 +765,23 @@ async function seed() {
     const repairMin = Math.round(slow ? between(200, 420) : between(40, 170))
     const resp = Math.round(between(4, 8))
     const created = Math.round(between(2 * DAY, 88 * DAY))
-    add({ key: `H${i}`, issue: i < 3 ? null : undefined, kind: 'resolved', area: ai, minutesAgo: created, priority: pick(PRIORITIES), assignedAgo: created - resp, repairMin, rating: rnd() < 0.62 ? pick([5, 5, 5, 4, 4, 4, 3, 2, 1]) : null, comment: pick(COMMENTS), media: i % 9 === 0, history: true })
+    add({
+      key: `H${i}`,
+      issue: i < 3 ? null : undefined,
+      kind: 'resolved',
+      area: ai,
+      fresh: true,
+      minutesAgo: created,
+      priority: pick(PRIORITIES),
+      assignedAgo: created - resp,
+      repairMin,
+      rating: rnd() < 0.62
+        ? pick([5, 5, 5, 4, 4, 4, 3, 2, 1])
+        : null,
+      comment: pick(COMMENTS),
+      media: i % 9 === 0,
+      history: true
+    })
   }
   // Startup coverage checks, so a later edit cannot silently drop a scenario
   const need = (cond, msg) => { if (!cond) throw new Error(`SPEC coverage: ${msg}`) }
