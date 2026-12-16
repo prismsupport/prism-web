@@ -5,6 +5,7 @@
 import { formatMinutes } from '@/lib/performance'
 import { STAGES, formatDuration } from '@/lib/stageTimes'
 import { RECURRING_MIN_REPORTS } from '@/lib/recurring'
+import { drawExtraSections } from '@/lib/reports/exportExtrasPdf'
 
 const M = 14 // page margin, mm
 const PAGE_W = 210
@@ -405,6 +406,9 @@ export async function exportReportToPdf(data, meta) {
       }
     )
   }
+
+  // ---- Power rates, operational summaries and billing ----
+  drawExtraSections({ heading, subheading, table, barList, emptyNote }, data.extras)
 
   // ---- Sign-off ----
   ensure(36)

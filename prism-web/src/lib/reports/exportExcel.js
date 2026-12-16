@@ -5,6 +5,7 @@
 // minutes, as numbers, so they can be sorted and calculated in Excel.
 
 import { STAGES } from '@/lib/stageTimes'
+import { addExtraSheets } from '@/lib/reports/exportExtrasExcel'
 
 const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F4BA2' } }
 const LOCATION_TITLES = {
@@ -418,6 +419,9 @@ export async function buildReportWorkbook(data, meta) {
       reopened: t.reopened ? 'Yes' : 'No',
     }))
   )
+
+  // Power Rates, Operations and Billing sheets (data.extras comes from the Reports page)
+  addExtraSheets(workbook, data.extras, meta, addTable)
 
   return workbook
 }

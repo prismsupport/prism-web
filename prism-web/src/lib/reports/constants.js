@@ -12,6 +12,9 @@ export const TABS = [
   { key: 'locations', label: 'Locations' },
   { key: 'times', label: 'Response & Resolution' },
   { key: 'linemen', label: 'Lineman Performance' },
+  { key: 'rates', label: 'Power Rates' },
+  { key: 'operations', label: 'Operations' },
+  { key: 'billing', label: 'Billing' },
 ]
 
 export const LINEMAN_COLUMNS = [

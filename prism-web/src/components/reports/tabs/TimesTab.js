@@ -1,10 +1,13 @@
 import MetricCard from '@/components/dashboard/MetricCard'
+import ReportSummaryCards from '@/components/reports/ReportSummaryCards'
 import StageBreakdown from '@/components/dashboard/StageBreakdown'
 import { formatMinutes } from '@/lib/performance'
 
-export default function TimesTab({ summary, stageAverages }) {
+export default function TimesTab({ summary, cmp, refreshing, stageAverages }) {
   return (
     <>
+      <ReportSummaryCards summary={summary} cmp={cmp} refreshing={refreshing} />
+
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <MetricCard
           compact

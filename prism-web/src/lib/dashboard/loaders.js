@@ -4,13 +4,11 @@ import { loadRecentIssueReports, buildRecurringGroups } from '@/lib/recurring'
 import { computeStageTimes, averageStages } from '@/lib/stageTimes'
 import { MAX_ROWS, STATUS_CARDS } from '@/lib/dashboard/constants'
 import { average, normKey, sortedEntries, buildTrend } from '@/lib/dashboard/helpers'
-
-// ---------------------------------------------------------------------------
-// Data loading. Each section only runs when the supervisor has that feature.
-// ---------------------------------------------------------------------------
+import { computeStatus } from '@/lib/advisories/advisoryHelpers'
+import { INTERRUPTION_KEYS } from '@/lib/advisoryCategories'
 
 export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
-  // ---- Reports in the selected period ----
+
   let reportQuery = supabase
     .from('reports')
     .select('report_id, status, barangay, municipality, created_at, master_id, reopened_at, issue_code')
@@ -23,7 +21,6 @@ export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
   if (reportsError) throw new Error(reportsError.message)
   const reports = reportsData || []
 
-  // Cooperative targets and service areas (feeder, substation, area office)
   const [{ data: settingsRow }, { data: areaRows }] = await Promise.all([
     supabase
       .from('cooperative_settings')
@@ -42,9 +39,6 @@ export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
   const declinedReports = reports.filter((r) => r.status === 'cancelled').length
   const resolvedReports = reports.filter((r) => r.status === 'resolved').length
 
-  // ---- Group reports into tickets ----
-  // A ticket is either a standalone report or a Master Ticket. A merged
-  // outage starts the clock at its earliest report.
   const reportKeyById = {}
   const ticketStart = {}
   reports.forEach((r) => {
@@ -54,10 +48,6 @@ export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
     if (ticketStart[key] === undefined || t < ticketStart[key]) ticketStart[key] = t
   })
 
-  // ---- Assignments dispatched in the same period ----
-  // Every assignment of a ticket created in the period happens after the
-  // ticket was created, so this date filter catches all of them. Assignments
-  // of older tickets are ignored below.
   let assignmentQuery = supabase
     .from('job_assignments')
     .select('assignment_id, report_id, master_id, status, assigned_at, completed_at, reopen_source, job_assignment_status_logs(new_status, changed_at)')
@@ -75,8 +65,6 @@ export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
     ;(assignmentsByTicket[key] = assignmentsByTicket[key] || []).push(a)
   })
 
-  // Response time: ticket start -> FIRST dispatch.
-  // Repair time: FIRST dispatch -> final completion (resolved tickets only).
   const responseTimes = []
   const repairTimes = []
   const resolutionTimes = []
@@ -92,7 +80,6 @@ export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
       const repair = (lastCompleted - firstAssigned) / 60000
       if (repair >= 0) repairTimes.push(repair)
 
-      // Resolution time: ticket start -> final completion
       const resolution = (lastCompleted - ticketStart[key]) / 60000
       if (resolution >= 0) resolutionTimes.push(resolution)
     }
@@ -109,13 +96,11 @@ export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
   const responsePct = percentWithin(responseTimes, thresholdMinutes)
   const resolutionPct = percentWithin(resolutionTimes, targetMinutes)
 
-  // Reopened tickets (a Master Ticket counts once)
   const reopenedKeys = new Set()
   reports.forEach((r) => {
     if (r.reopened_at) reopenedKeys.add(reportKeyById[r.report_id])
   })
 
-  // Average time per stage. Waiting for dispatch reuses the response times above.
   const stageRows = []
   Object.values(assignmentsByTicket).forEach((list) => {
     list.forEach((a) => {
@@ -125,7 +110,6 @@ export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
   const stageAverages = averageStages(stageRows)
   stageAverages.waiting = average(responseTimes)
 
-  // ---- Breakdowns by area (reports, not tickets) ----
   const areaLookup = {}
   ;(areaRows || []).forEach((a) => {
     const key = `${normKey(a.barangay)}|${normKey(a.municipality)}`
@@ -149,8 +133,7 @@ export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
   Object.keys(maps).forEach((k) => {
     areaBreakdown[k] = sortedEntries(maps[k])
   })
-
-  // ---- Most common issues ----
+  
   const issueMap = {}
   reports.forEach((r) => bump(issueMap, issueLabel(r.issue_code)))
   const issueData = sortedEntries(issueMap)
@@ -160,11 +143,8 @@ export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
     g.count,
   ])
 
-  // ---- Report trend ----
   const trend = buildTrend(reports, rangeDays)
 
-  // ---- Current status overview (not time-limited) ----
-  // Count-only queries: nothing is downloaded, only the totals come back.
   const countResults = await Promise.all(
     STATUS_CARDS.flatMap((s) => [
       supabase
@@ -185,7 +165,6 @@ export async function loadDispatchData(supabase, coopId, sinceIso, rangeDays) {
     statusCounts[s.key] = (countResults[i * 2].count ?? 0) + (countResults[i * 2 + 1].count ?? 0)
   })
 
-  // ---- Top lineman performance (selected period) ----
   const { data: linemenUsers } = await supabase
     .from('users')
     .select('id, first_name, last_name, is_active')
@@ -262,18 +241,16 @@ export async function loadAdvisorySummary(supabase, coopId) {
     .from('advisories')
     .select('date, start_time, end_time')
     .eq('cooperative_id', coopId)
-    .eq('category', 'power_interruption')
+    .in('category', INTERRUPTION_KEYS)
     .is('archived_at', null)
 
-  const now = new Date()
   let upcoming = 0
   let active = 0
   let completed = 0
   ;(advisories || []).forEach((a) => {
-    const start = new Date(`${a.date}T${a.start_time}`)
-    const end = new Date(`${a.date}T${a.end_time}`)
-    if (now < start) upcoming++
-    else if (now >= start && now <= end) active++
+    const status = computeStatus(a)
+    if (status === 'upcoming') upcoming++
+    else if (status === 'active') active++
     else completed++
   })
 

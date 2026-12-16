@@ -9,11 +9,23 @@ import { PageLoading } from '@/components/ui/Skeleton'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import ExportMenu from '@/components/reports/ExportMenu'
 import ReportFilterBar from '@/components/reports/ReportFilterBar'
-import ReportSummaryCards from '@/components/reports/ReportSummaryCards'
 import OverviewTab from '@/components/reports/tabs/OverviewTab'
 import LocationsTab from '@/components/reports/tabs/LocationsTab'
 import TimesTab from '@/components/reports/tabs/TimesTab'
 import LinemenTab from '@/components/reports/tabs/LinemenTab'
+import RatesTab from '@/components/reports/tabs/RatesTab'
+import OperationsTab from '@/components/reports/tabs/OperationsTab'
+import BillingTab from '@/components/reports/tabs/BillingTab'
+import { useBillingCheck } from '@/lib/reports/useBillingCheck'
+import { useRatesData } from '@/lib/reports/useRatesData'
+import { useOperationsData } from '@/lib/reports/useOperationsData'
+import { createClient } from '@/lib/supabase/client'
+import { loadOperationsData, buildPeakTimes, buildSatisfaction } from '@/lib/reports/loadOperations'
+import {
+  buildRatesFindings,
+  buildOperationsFindings,
+  buildBillingFindings,
+} from '@/lib/reports/buildExtraFindings'
 import useCooperativeProfile from '@/lib/supervisor/useCooperativeProfile'
 import { loadLogoImage } from '@/lib/reports/loadLogoImage'
 import { exportReportToExcel } from '@/lib/reports/exportExcel'
@@ -58,6 +70,14 @@ export default function ReportsPage() {
     compare,
   })
 
+  const rates = useRatesData()
+  const billingCheck = useBillingCheck()
+  const operations = useOperationsData({
+    from,
+    to,
+    enabled: tab === 'operations' && !dateError,
+  })
+
   const linemanPg = usePagination(data?.linemen || [])
 
   useEffect(() => {
@@ -98,11 +118,38 @@ export default function ReportsPage() {
         filters,
       })
 
+      // Power rates, operations and (if it was run) billing join the file.
+      // Operations are loaded fresh for the chosen period, so they are right
+      // even if that tab was never opened. A failure here never stops the export.
+      const ratesData = rates.data?.hasData ? rates.data : null
+      const ops = await loadOperationsData(createClient(), { from, to }).catch(() => null)
+      const billing = isOwner && billingCheck.result?.mode === 'linked' ? billingCheck.result : null
+
+      const extras = {
+        rates: ratesData,
+        operations: ops,
+        peak: buildPeakTimes(data.tickets),
+        satisfaction: buildSatisfaction(data.linemen),
+        billing,
+        billingStatus: !isOwner ? 'hidden' : billing ? 'included' : 'not_run',
+      }
+
+      const exportData = {
+        ...data,
+        findings: [
+          ...(data.findings || []),
+          ...buildRatesFindings(ratesData),
+          ...buildOperationsFindings(ops, data),
+          ...buildBillingFindings(billing),
+        ],
+        extras,
+      }
+
       if (kind === 'pdf') {
-        await exportReportToPdf(data, meta)
+        await exportReportToPdf(exportData, meta)
         toast.success('PDF report downloaded')
       } else {
-        await exportReportToExcel(data, meta)
+        await exportReportToExcel(exportData, meta)
         toast.success('Excel report downloaded')
       }
     } catch (err) {
@@ -158,8 +205,6 @@ export default function ReportsPage() {
         </p>
       )}
 
-      {summary && <ReportSummaryCards summary={summary} cmp={cmp} refreshing={refreshing} />}
-
       {cmp && (
         <p className="mt-2 text-xs text-gray-400">
           Percentages compare with the previous period ({cmp.from} to {cmp.to}).
@@ -169,7 +214,11 @@ export default function ReportsPage() {
       {data && (
         <>
           <div className="mt-4 mb-4">
-            <SegmentedControl options={TABS} value={tab} onChange={setTab} />
+            <SegmentedControl
+              options={isOwner ? TABS : TABS.filter((t) => t.key !== 'billing')}
+              value={tab}
+              onChange={setTab}
+            />
           </div>
 
           <div className={`space-y-4 transition-opacity ${refreshing ? 'opacity-60' : ''}`}>
@@ -178,6 +227,7 @@ export default function ReportsPage() {
                 data={data}
                 summary={summary}
                 cmp={cmp}
+                refreshing={refreshing}
                 priorityLevels={priorityLevels}
                 statusLabel={statusLabel}
               />
@@ -185,9 +235,22 @@ export default function ReportsPage() {
 
             {tab === 'locations' && <LocationsTab data={data} summary={summary} />}
 
-            {tab === 'times' && <TimesTab summary={summary} stageAverages={data.stageAverages} />}
+            {tab === 'times' && (
+              <TimesTab
+                summary={summary}
+                cmp={cmp}
+                refreshing={refreshing}
+                stageAverages={data.stageAverages}
+              />
+            )}
 
             {tab === 'linemen' && <LinemenTab linemen={data.linemen} pagination={linemanPg} />}
+
+            {tab === 'rates' && <RatesTab rates={rates} />}
+
+            {tab === 'operations' && <OperationsTab operations={operations} data={data} />}
+
+            {tab === 'billing' && isOwner && <BillingTab check={billingCheck} />}
           </div>
         </>
       )}

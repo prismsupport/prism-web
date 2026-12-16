@@ -1,4 +1,5 @@
 import ReportSection from '@/components/reports/ReportSection'
+import ReportSummaryCards from '@/components/reports/ReportSummaryCards'
 import MiniStat from '@/components/reports/MiniStat'
 import DeltaBadge from '@/components/reports/DeltaBadge'
 import BarList from '@/components/dashboard/BarList'
@@ -6,9 +7,11 @@ import ReportTrendChart from '@/components/reports/ReportTrendChart'
 import { REOPEN_LABELS, STATUS_BAR } from '@/lib/reports/constants'
 import { priorityBar } from '@/lib/reports/helpers'
 
-export default function OverviewTab({ data, summary, cmp, priorityLevels, statusLabel }) {
+export default function OverviewTab({ data, summary, cmp, refreshing, priorityLevels, statusLabel }) {
   return (
     <>
+      <ReportSummaryCards summary={summary} cmp={cmp} refreshing={refreshing} />
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ReportSection title="Outage Frequency" description="Reports filed over the selected period.">
           <ReportTrendChart data={data.trend} unit={data.trendUnit} />
