@@ -283,6 +283,7 @@ export async function loadAttention(supabase, coopId, can) {
       supabase
         .from('faq_inquiries')
         .select('faq_inquiries_id', { count: 'exact', head: true })
+        .eq('cooperative_id', coopId)
         .eq('status', 'pending')
         .then((res) => {
           out.faq = res.count ?? 0

@@ -53,35 +53,37 @@ export async function loadUsersData(supabase) {
     ...linemanDetails.find((l) => l.profile_id === u.id),
   }))
 
-  // ---- Consumer accounts ----
-  const { data: consumerUsers, error: consumerUsersError } = await supabase
-    .from('users')
-    .select('*')
-    .eq('cooperative_id', cooperativeId)
-    .eq('user_type', 'consumer')
-    .order('first_name', { ascending: true })
-
-  if (consumerUsersError) error = consumerUsersError.message
-
-  const consumerIds = (consumerUsers || []).map((u) => u.id)
-  let consumerDetails = []
-  if (consumerIds.length > 0) {
-    const { data } = await supabase
-      .from('consumer')
-      .select('*')
-      .in('profile_id', consumerIds)
-    consumerDetails = data || []
-  }
-
-  // Approved account numbers for this cooperative's consumers (primary first)
-  const { data: linkData } = await supabase
+  // ---- Consumer accounts ----  (CHANGED SECTION: starts here)
+  // A consumer belongs to this cooperative when they hold an approved
+  // billing account here, no matter which cooperative they registered with.
+  const { data: linkData, error: linkError } = await supabase
     .from('consumer_bill_links')
     .select('consumer_id, account_number, is_primary')
     .eq('cooperative_id', cooperativeId)
     .eq('status', 'approved')
-  const accountLinks = linkData || []
 
-  const consumers = (consumerUsers || []).map((u) => ({
+  if (linkError) error = linkError.message
+  const accountLinks = linkData || []
+  const consumerIds = Array.from(new Set(accountLinks.map((a) => a.consumer_id)))
+
+  let consumerUsers = []
+  let consumerDetails = []
+  if (consumerIds.length > 0) {
+    const [usersRes, detailsRes] = await Promise.all([
+      supabase
+        .from('users')
+        .select('*')
+        .in('id', consumerIds)
+        .eq('user_type', 'consumer')
+        .order('first_name', { ascending: true }),
+      supabase.from('consumer').select('*').in('profile_id', consumerIds),
+    ])
+    if (usersRes.error) error = usersRes.error.message
+    consumerUsers = usersRes.data || []
+    consumerDetails = detailsRes.data || []
+  }
+
+  const consumers = consumerUsers.map((u) => ({
     ...u,
     ...consumerDetails.find((c) => c.profile_id === u.id),
     accounts: accountLinks
@@ -89,6 +91,7 @@ export async function loadUsersData(supabase) {
       .sort((a, b) => Number(b.is_primary) - Number(a.is_primary))
       .map((a) => a.account_number),
   }))
+  // ---- (CHANGED SECTION: ends here)
 
   // ---- Supervisor accounts ----
   const { data: supervisorUsers, error: supervisorError } = await supabase

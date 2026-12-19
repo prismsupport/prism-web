@@ -86,6 +86,7 @@ export default function FaqManagementPage() {
     const { data: inquiryData, error: inquiryError } = await supabase
       .from("faq_inquiries")
       .select("*")
+      .eq("cooperative_id", coopId)
       .eq("status", "pending")
       .order("submitted_at", { ascending: false });
 
@@ -96,18 +97,16 @@ export default function FaqManagementPage() {
     if (consumerIds.length > 0) {
       const { data } = await supabase
         .from("users")
-        .select("id, first_name, last_name, cooperative_id")
+        .select("id, first_name, last_name")
         .in("id", consumerIds);
       consumerNames = data || [];
     }
 
-    // Only keep inquiries from consumers in this supervisor's cooperative
-    const relevantInquiries = (inquiryData || [])
-      .map((i) => ({
-        ...i,
-        consumer: consumerNames.find((c) => c.id === i.consumer_id),
-      }))
-      .filter((i) => i.consumer?.cooperative_id === coopId);
+    // The query above already limits inquiries to this cooperative
+    const relevantInquiries = (inquiryData || []).map((i) => ({
+      ...i,
+      consumer: consumerNames.find((c) => c.id === i.consumer_id),
+    }));
 
     setInquiries(relevantInquiries);
     setLoading(false);
