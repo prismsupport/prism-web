@@ -204,12 +204,8 @@ function drawBilling(h, extras) {
   if (flagged.length > LIMIT) {
     h.emptyNote(`Showing the first ${LIMIT} of ${flagged.length}. The Excel export lists all of them.`)
   }
-  if (b.partial || b.limited) {
-    h.emptyNote(
-      b.partial
-        ? 'The check stopped early because the billing system was slow.'
-        : `Only the first ${b.maxAccounts} of ${t.linked} linked accounts were checked.`
-    )
+  if (b.partial) {
+    h.emptyNote(`The check covered ${t.checked} of ${t.linked} linked accounts, so some accounts were not checked.`)
   }
 }
 

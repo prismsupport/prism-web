@@ -74,7 +74,7 @@ function Table({ columns, children }) {
 
 // check = the object returned by useBillingCheck()
 export default function BillingTab({ check }) {
-  const { result, running, error, run, testResult, testing, testError, runTest } = check
+  const { result, running, progress, error, run, stop, testResult, testing, testError, runTest } = check
   const [testAccount, setTestAccount] = useState('')
 
   const flagged = result?.flagged || []
@@ -97,12 +97,17 @@ export default function BillingTab({ check }) {
       {/* Run */}
       <ReportSection
         title="Billing Discrepancy Check"
-        description={`Checks up to 40 linked accounts and can take up to a minute. A billed rate is flagged when it is more than ${result?.tolerance ?? 10}% away from the published rate for that month and class.`}
+        description={`Checks every linked account, 40 at a time. Large cooperatives can take a few minutes. A billed rate is flagged when it is more than ${result?.tolerance ?? 10}% away from the published rate for that month and class.`}
       >
         <div className="flex flex-wrap items-center gap-4">
           <Button onClick={run} disabled={running} dim={false}>
-            {running ? 'Checking… this can take up to a minute' : result ? 'Run the check again' : 'Run billing check'}
+            {running ? 'Checking…' : result ? 'Run the check again' : 'Run billing check'}
           </Button>
+          {running && (
+            <Button type="button" variant="outline" dim={false} onClick={stop}>
+              Stop
+            </Button>
+          )}
           {result && !running && (
             <p className="text-xs text-gray-400">
               Last run {formatDateTime(result.checkedAt, DATETIME_FULL)}
@@ -112,17 +117,29 @@ export default function BillingTab({ check }) {
             </p>
           )}
         </div>
-        {error && <Alert className="mb-0 mt-4">{error}</Alert>}
-        {result?.partial && (
-          <Alert tone="warning" className="mb-0 mt-4">
-            The billing system was slow, so the check stopped early. Run it again for the rest.
-          </Alert>
+
+        {running && (
+          <div className="mt-4" role="status" aria-live="polite">
+            <p className="text-xs text-gray-500">
+              {progress
+                ? `${progress.checked} of ${progress.total} accounts checked. Results below update as the check goes on.`
+                : 'Starting the check…'}
+            </p>
+            <div className="mt-2 h-1.5 w-full max-w-md rounded-full bg-gray-100">
+              <div
+                className="h-1.5 rounded-full bg-blue-600 transition-all"
+                style={{ width: `${progress?.total ? (progress.checked / progress.total) * 100 : 3}%` }}
+              />
+            </div>
+          </div>
         )}
-        {result?.limited && (
-          <p className="mt-4 text-xs text-gray-500">
-            {t.linked} accounts are linked. This run covers the first {result.maxAccounts}, ordered by
-            account number.
-          </p>
+
+        {error && <Alert className="mb-0 mt-4">{error}</Alert>}
+        {result?.partial && !running && (
+          <Alert tone="warning" className="mb-0 mt-4">
+            The check did not cover every linked account ({result.totals.checked} of{' '}
+            {result.totals.linked}). Run it again to check all of them.
+          </Alert>
         )}
       </ReportSection>
 

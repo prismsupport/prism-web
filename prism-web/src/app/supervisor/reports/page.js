@@ -20,6 +20,10 @@ import { useBillingCheck } from '@/lib/reports/useBillingCheck'
 import { useRatesData } from '@/lib/reports/useRatesData'
 import { useOperationsData } from '@/lib/reports/useOperationsData'
 import { createClient } from '@/lib/supabase/client'
+import { getMyCooperativeId } from '@/lib/supabase/getCooperativeId'
+import { loadReportData } from '@/lib/reports/loadReportData'
+import { resolvePeriod } from '@/lib/reports/helpers'
+import ExportDialog from '@/components/reports/ExportDialog'
 import { loadOperationsData, buildPeakTimes, buildSatisfaction } from '@/lib/reports/loadOperations'
 import {
   buildRatesFindings,
@@ -39,6 +43,7 @@ import { useReportsData } from '@/lib/reports/useReportsData'
 
 export default function ReportsPage() {
   const [exporting, setExporting] = useState(false)
+  const [exportKind, setExportKind] = useState(null) // null | 'xlsx' | 'pdf'
   const { name: coopName, logoUrl } = useCooperativeProfile()
   const [tab, setTab] = useState('overview')
 
@@ -100,11 +105,45 @@ export default function ReportsPage() {
     statusLabel,
   })
 
-  async function handleExport(kind) {
+  // choice = { rangeKey, customFrom, customTo, compare } picked in the Export dialog
+  async function handleExport(kind, choice) {
     if (!data || exporting) return
     setExporting(true)
     try {
-      const periodLabel = buildPeriodLabel({ rangeKey, customFrom, customTo, from, to })
+      const period = resolvePeriod(choice.rangeKey, choice.customFrom, choice.customTo)
+      const periodLabel = buildPeriodLabel({
+        rangeKey: choice.rangeKey,
+        customFrom: choice.customFrom,
+        customTo: choice.customTo,
+        from: period.from,
+        to: period.to,
+      })
+
+      // Same period as the page: reuse the data. Different period: load it for the export.
+      const samePeriod =
+        choice.rangeKey === rangeKey &&
+        choice.customFrom === customFrom &&
+        choice.customTo === customTo &&
+        choice.compare === (compare && rangeKey !== 'all')
+
+      let reportData = data
+      if (!samePeriod) {
+        const supabase = createClient()
+        const coopId = await getMyCooperativeId(supabase)
+        if (!coopId) throw new Error('Unable to load your cooperative.')
+        reportData = await loadReportData(supabase, coopId, {
+          from: period.from,
+          to: period.to,
+          municipality,
+          barangay,
+          feeder,
+          areaOffice,
+          category,
+          priority,
+          status,
+          compare: choice.compare,
+        })
+      }
 
       const logo = kind === 'pdf' ? await loadLogoImage(logoUrl) : null // { dataUrl, width, height } or null
 
@@ -119,27 +158,26 @@ export default function ReportsPage() {
       })
 
       // Power rates, operations and (if it was run) billing join the file.
-      // Operations are loaded fresh for the chosen period, so they are right
-      // even if that tab was never opened. A failure here never stops the export.
+      // Operations are loaded fresh for the chosen period. A failure here never stops the export.
       const ratesData = rates.data?.hasData ? rates.data : null
-      const ops = await loadOperationsData(createClient(), { from, to }).catch(() => null)
+      const ops = await loadOperationsData(createClient(), { from: period.from, to: period.to }).catch(() => null)
       const billing = isOwner && billingCheck.result?.mode === 'linked' ? billingCheck.result : null
 
       const extras = {
         rates: ratesData,
         operations: ops,
-        peak: buildPeakTimes(data.tickets),
-        satisfaction: buildSatisfaction(data.linemen),
+        peak: buildPeakTimes(reportData.tickets),
+        satisfaction: buildSatisfaction(reportData.linemen),
         billing,
         billingStatus: !isOwner ? 'hidden' : billing ? 'included' : 'not_run',
       }
 
       const exportData = {
-        ...data,
+        ...reportData,
         findings: [
-          ...(data.findings || []),
+          ...(reportData.findings || []),
           ...buildRatesFindings(ratesData),
-          ...buildOperationsFindings(ops, data),
+          ...buildOperationsFindings(ops, reportData),
           ...buildBillingFindings(billing),
         ],
         extras,
@@ -168,7 +206,7 @@ export default function ReportsPage() {
         title="Reports"
         actions={
           <ExportMenu
-            onExport={handleExport}
+            onExport={setExportKind}
             disabled={!data || refreshing || exporting}
             exporting={exporting}
           />
@@ -190,6 +228,27 @@ export default function ReportsPage() {
       />
 
       <Alert>{dateError}</Alert>
+
+      {exportKind && (
+        <ExportDialog
+          kind={exportKind}
+          initial={{ rangeKey, customFrom, customTo, compare: compare && rangeKey !== 'all' }}
+          filters={filters}
+          isOwner={isOwner}
+          billing={billingCheck.result?.mode === 'linked' ? billingCheck.result : null}
+          ratesText={
+            rates.data?.hasData
+              ? `${rates.data.months[0].label} to ${rates.data.months[rates.data.months.length - 1].label}, with ${rates.data.selectedLabel} used for the class comparison and charges. Taken from the Power Rates tab.`
+              : ''
+          }
+          exporting={exporting}
+          onConfirm={async (choice) => {
+            await handleExport(exportKind, choice)
+            setExportKind(null)
+          }}
+          onClose={() => setExportKind(null)}
+        />
+      )}
 
       {rangeKey === 'all' && (
         <Alert tone="info" className="mb-4">

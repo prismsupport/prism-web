@@ -134,8 +134,7 @@ export function buildBillingFindings(result) {
     )
   }
 
-  if (result.partial) out.push('The check stopped early because the billing system was slow, so some accounts were not checked.')
-  if (result.limited) out.push(`Only the first ${result.maxAccounts} of ${t.linked} linked accounts were checked.`)
+  if (result.partial) out.push(`The check covered ${t.checked} of ${t.linked} linked accounts, so some accounts were not checked.`)
 
   return out
 }

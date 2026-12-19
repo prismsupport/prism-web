@@ -243,6 +243,9 @@ export async function POST(request) {
   const testAccount = String(body.accountNumber ?? '').trim()
   if (testAccount.length > 128) return fail(400, 'The account number is too long.')
 
+  // Which linked account to start from (the page asks for the next batch each time)
+  const offset = Math.max(0, Math.floor(Number(body.offset) || 0))
+
   const loaded = await loadBillingConfig(auth.admin, auth.cooperativeId)
   if (!loaded.configured) {
     return NextResponse.json({ ok: false, message: describeLookupFailure('not_configured') })
@@ -326,7 +329,7 @@ export async function POST(request) {
     return fail(500, 'Could not load the linked consumer accounts.')
   }
 
-  const toCheck = linked.slice(0, MAX_ACCOUNTS)
+  const toCheck = linked.slice(offset, offset + MAX_ACCOUNTS)
   const deadline = Date.now() + DEADLINE_MS
   const results = await mapLimit(toCheck, CONCURRENCY, deadline, (item) =>
     checkLinkedAccount(ctx, rates, item)
@@ -367,8 +370,8 @@ export async function POST(request) {
     checkedAt,
     tolerance: TOLERANCE_PCT,
     partial: done.length < toCheck.length,
-    limited: linked.length > MAX_ACCOUNTS,
-    maxAccounts: MAX_ACCOUNTS,
+    nextOffset: offset + done.length < linked.length ? offset + done.length : null,
+    batchSize: MAX_ACCOUNTS,
     connection: {
       status: settings?.billing_last_test_status ?? null,
       testedAt: settings?.billing_last_tested_at ?? null,
