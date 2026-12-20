@@ -55,6 +55,7 @@ export function filterConsumers(
   { municipalityFilter, barangayFilter, sortOrder, searchText }
 ) {
   const matches = makeMatcher(searchText)
+  const searchTerm = searchText.trim().toLowerCase()
   return consumers
     .filter(
       (c) =>
@@ -63,7 +64,7 @@ export function filterConsumers(
     .filter((c) => barangayFilter === 'All Barangays' || c.barangay === barangayFilter)
     .filter((c) =>
       matches(
-        `${c.first_name} ${c.last_name}`,
+        ...(c.isExternalConsumer ? [] : [`${c.first_name} ${c.last_name}`]),
         (c.accountNames || []).join(' '),
         c.email,
         c.phone_number,
@@ -73,7 +74,26 @@ export function filterConsumers(
         c.municipality
       )
     )
-    .sort(byFirstName(sortOrder))
+    .map((c) => {
+      const profileName = [c.first_name, c.last_name].filter(Boolean).join(' ')
+      const matchedAccountName = searchTerm
+        ? (c.accountNames || [])
+            .map((name) => name?.trim())
+            .find((name) => name?.toLowerCase().includes(searchTerm))
+        : null
+
+      return {
+        ...c,
+        displayName: c.isExternalConsumer
+          ? c.linkedAccountName || matchedAccountName || profileName
+          : matchedAccountName || profileName,
+      }
+    })
+    .sort((a, b) =>
+      sortOrder === 'Name (A-Z)'
+        ? a.displayName.localeCompare(b.displayName)
+        : b.displayName.localeCompare(a.displayName)
+    )
 }
 
 export function filterSupervisors(supervisors, { accessFilter, sortOrder, searchText }) {

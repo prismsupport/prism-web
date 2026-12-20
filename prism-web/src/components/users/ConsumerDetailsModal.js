@@ -24,7 +24,7 @@ export default function ConsumerDetailsModal({ consumer, onClose, onToggleActive
       <FormSection title="Consumer Identity">
         <FormField
           label="Full Name"
-          value={`${consumer.first_name} ${consumer.last_name}`}
+          value={consumer.displayName || `${consumer.first_name} ${consumer.last_name}`}
           disabled
         />
         <FormField label="Contact Number" value={consumer.phone_number || '—'} disabled />

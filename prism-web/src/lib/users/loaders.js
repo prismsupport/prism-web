@@ -89,10 +89,16 @@ export async function loadUsersData(supabase) {
       .filter((a) => a.consumer_id === u.id)
       .sort((a, b) => Number(b.is_primary) - Number(a.is_primary))
     const primaryLink = links[0] || {}
+    const linkedAccountName =
+      primaryLink.account_name?.trim() ||
+      links.find((a) => a.account_name?.trim())?.account_name?.trim() ||
+      null
 
     return {
       ...u,
       ...details,
+      isExternalConsumer: Boolean(u.cooperative_id && u.cooperative_id !== cooperativeId),
+      linkedAccountName,
       zone: primaryLink.zone ?? details.zone ?? null,
       barangay: primaryLink.barangay ?? details.barangay ?? null,
       municipality: primaryLink.municipality ?? details.municipality ?? null,

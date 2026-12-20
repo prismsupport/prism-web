@@ -4,7 +4,7 @@ export default function ConsumerRow({ consumer, onSelect }) {
   return (
     <tr className="border-b border-gray-100 last:border-0">
       <td className="px-5 py-4 text-center font-medium text-gray-900">
-        {consumer.first_name} {consumer.last_name}
+        {consumer.displayName || `${consumer.first_name} ${consumer.last_name}`}
       </td>
       <td className="px-5 py-4 text-center text-gray-600">{consumer.phone_number}</td>
       <td className="px-5 py-4 text-center text-gray-600">
