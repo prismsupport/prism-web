@@ -58,7 +58,7 @@ export async function loadUsersData(supabase) {
   // billing account here, no matter which cooperative they registered with.
   const { data: linkData, error: linkError } = await supabase
     .from('consumer_bill_links')
-    .select('consumer_id, account_number, is_primary')
+    .select('consumer_id, account_number, account_name, is_primary, zone, barangay, municipality, feeder')
     .eq('cooperative_id', cooperativeId)
     .eq('status', 'approved')
 
@@ -83,14 +83,24 @@ export async function loadUsersData(supabase) {
     consumerDetails = detailsRes.data || []
   }
 
-  const consumers = consumerUsers.map((u) => ({
-    ...u,
-    ...consumerDetails.find((c) => c.profile_id === u.id),
-    accounts: accountLinks
+  const consumers = consumerUsers.map((u) => {
+    const details = consumerDetails.find((c) => c.profile_id === u.id) || {}
+    const links = accountLinks
       .filter((a) => a.consumer_id === u.id)
       .sort((a, b) => Number(b.is_primary) - Number(a.is_primary))
-      .map((a) => a.account_number),
-  }))
+    const primaryLink = links[0] || {}
+
+    return {
+      ...u,
+      ...details,
+      zone: primaryLink.zone ?? details.zone ?? null,
+      barangay: primaryLink.barangay ?? details.barangay ?? null,
+      municipality: primaryLink.municipality ?? details.municipality ?? null,
+      feeder: primaryLink.feeder ?? details.feeder ?? null,
+      accounts: links.map((a) => a.account_number),
+      accountNames: Array.from(new Set(links.map((a) => a.account_name).filter(Boolean))),
+    }
+  })
   // ---- (CHANGED SECTION: ends here)
 
   // ---- Supervisor accounts ----

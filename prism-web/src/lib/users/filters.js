@@ -64,6 +64,7 @@ export function filterConsumers(
     .filter((c) =>
       matches(
         `${c.first_name} ${c.last_name}`,
+        (c.accountNames || []).join(' '),
         c.email,
         c.phone_number,
         (c.accounts || []).join(' '),
